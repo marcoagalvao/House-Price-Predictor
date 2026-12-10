@@ -1,0 +1,274 @@
+{
+  "trained_at_utc": "2026-12-10T14:03:31.418752+00:00",
+  "dataset": {
+    "name": "Ames Housing Dataset (De Cock, 2011)",
+    "raw_rows": 2930,
+    "total_rows": 2927,
+    "domain_scope_excluded": 3,
+    "train_rows_used": 2341,
+    "test_rows": 586,
+    "raw_feature_count": 91,
+    "engineered_feature_count": 91,
+    "neighborhood_count": 28,
+    "sale_year_min": 2006,
+    "sale_year_max": 2010,
+    "price_min": 12789.0,
+    "price_median": 160000.0,
+    "price_max": 755000.0
+  },
+  "production_model": {
+    "name": "XGBoost Regressor + Conformalized Quantile Regression",
+    "target_transform": "log1p / expm1",
+    "cv_folds": 5,
+    "holdout_ratio": 0.2,
+    "metrics_holdout": {
+      "MAE": 12251.94,
+      "MedianAE": 7952.52,
+      "RMSE": 19628.81,
+      "MAPE": 7.57,
+      "RMSLE": 0.1187,
+      "R2": 0.9355
+    },
+    "metrics_cv": {
+      "CV_MAE_mean": 12327.848,
+      "CV_MAE_std": 664.5638,
+      "CV_MedianAE_mean": 8148.098,
+      "CV_MedianAE_std": 284.5577,
+      "CV_RMSE_mean": 19274.198,
+      "CV_RMSE_std": 2032.6804,
+      "CV_MAPE_mean": 7.318,
+      "CV_MAPE_std": 0.3678,
+      "CV_RMSLE_mean": 0.1081,
+      "CV_RMSLE_std": 0.005,
+      "CV_R2_mean": 0.9421,
+      "CV_R2_std": 0.0124
+    }
+  },
+  "conformal_intervals": {
+    "target_coverage_pct": 80.0,
+    "empirical_coverage_holdout_pct": 79.69,
+    "conformal_margin_log": 0.018264,
+    "avg_interval_width_usd": 44866.29,
+    "median_relative_half_width_pct": 11.14
+  },
+  "benchmarks": [
+    {
+      "key": "dummy_median",
+      "name": "Baseline (Mediana)",
+      "cv": {
+        "CV_MAE_mean": 56347.174,
+        "CV_MAE_std": 629.7189,
+        "CV_MedianAE_mean": 37130.0,
+        "CV_MedianAE_std": 470.7441,
+        "CV_RMSE_mean": 83205.95,
+        "CV_RMSE_std": 2030.4368,
+        "CV_MAPE_mean": 31.982,
+        "CV_MAPE_std": 0.9741,
+        "CV_RMSLE_mean": 0.4098,
+        "CV_RMSLE_std": 0.0058,
+        "CV_R2_mean": -0.0676,
+        "CV_R2_std": 0.0042
+      },
+      "holdout": {
+        "MAE": 55087.11,
+        "MedianAE": 38000.0,
+        "RMSE": 79900.48,
+        "MAPE": 32.49,
+        "RMSLE": 0.4081,
+        "R2": -0.0689
+      },
+      "is_production": false
+    },
+    {
+      "key": "ridge",
+      "name": "Ridge Regression (Log)",
+      "cv": {
+        "CV_MAE_mean": 13029.95,
+        "CV_MAE_std": 673.1054,
+        "CV_MedianAE_mean": 8963.972,
+        "CV_MedianAE_std": 535.036,
+        "CV_RMSE_mean": 19242.202,
+        "CV_RMSE_std": 1491.3735,
+        "CV_MAPE_mean": 7.774,
+        "CV_MAPE_std": 0.3275,
+        "CV_RMSLE_mean": 0.1107,
+        "CV_RMSLE_std": 0.0047,
+        "CV_R2_mean": 0.9425,
+        "CV_R2_std": 0.0091
+      },
+      "holdout": {
+        "MAE": 12533.74,
+        "MedianAE": 8552.13,
+        "RMSE": 18626.33,
+        "MAPE": 7.98,
+        "RMSLE": 0.1234,
+        "R2": 0.9419
+      },
+      "is_production": false
+    },
+    {
+      "key": "hist_gbdt",
+      "name": "HistGradientBoosting (Log)",
+      "cv": {
+        "CV_MAE_mean": 13386.32,
+        "CV_MAE_std": 431.8326,
+        "CV_MedianAE_mean": 8852.69,
+        "CV_MedianAE_std": 207.3425,
+        "CV_RMSE_mean": 21020.15,
+        "CV_RMSE_std": 2009.225,
+        "CV_MAPE_mean": 7.906,
+        "CV_MAPE_std": 0.2738,
+        "CV_RMSLE_mean": 0.1151,
+        "CV_RMSLE_std": 0.0048,
+        "CV_R2_mean": 0.9313,
+        "CV_R2_std": 0.0128
+      },
+      "holdout": {
+        "MAE": 13645.56,
+        "MedianAE": 8915.68,
+        "RMSE": 21794.36,
+        "MAPE": 8.39,
+        "RMSLE": 0.127,
+        "R2": 0.9205
+      },
+      "is_production": false
+    },
+    {
+      "key": "xgb_point",
+      "name": "XGBoost Otimizado (Log)",
+      "cv": {
+        "CV_MAE_mean": 12327.848,
+        "CV_MAE_std": 664.5638,
+        "CV_MedianAE_mean": 8148.098,
+        "CV_MedianAE_std": 284.5577,
+        "CV_RMSE_mean": 19274.198,
+        "CV_RMSE_std": 2032.6804,
+        "CV_MAPE_mean": 7.318,
+        "CV_MAPE_std": 0.3678,
+        "CV_RMSLE_mean": 0.1081,
+        "CV_RMSLE_std": 0.005,
+        "CV_R2_mean": 0.9421,
+        "CV_R2_std": 0.0124
+      },
+      "holdout": {
+        "MAE": 12251.94,
+        "MedianAE": 7952.52,
+        "RMSE": 19628.81,
+        "MAPE": 7.57,
+        "RMSLE": 0.1187,
+        "R2": 0.9355
+      },
+      "is_production": true
+    }
+  ],
+  "global_shap": [
+    {
+      "feature": "TotalSF",
+      "label_pt": "Área construída total",
+      "mean_abs_shap_log": 0.09347,
+      "mean_impact_pct": 9.8
+    },
+    {
+      "feature": "Overall Qual",
+      "label_pt": "Qualidade geral",
+      "mean_abs_shap_log": 0.06861,
+      "mean_impact_pct": 7.1
+    },
+    {
+      "feature": "Gr Liv Area",
+      "label_pt": "Área útil (acima do solo)",
+      "mean_abs_shap_log": 0.02798,
+      "mean_impact_pct": 2.84
+    },
+    {
+      "feature": "TotalBath",
+      "label_pt": "Total de banheiros",
+      "mean_abs_shap_log": 0.02426,
+      "mean_impact_pct": 2.46
+    },
+    {
+      "feature": "Overall Cond",
+      "label_pt": "Estado de conservação",
+      "mean_abs_shap_log": 0.01728,
+      "mean_impact_pct": 1.74
+    },
+    {
+      "feature": "Year Built",
+      "label_pt": "Ano de construção",
+      "mean_abs_shap_log": 0.01687,
+      "mean_impact_pct": 1.7
+    },
+    {
+      "feature": "Exter Qual",
+      "label_pt": "Qualidade do acabamento externo",
+      "mean_abs_shap_log": 0.01658,
+      "mean_impact_pct": 1.67
+    },
+    {
+      "feature": "Kitchen Qual",
+      "label_pt": "Qualidade da cozinha",
+      "mean_abs_shap_log": 0.0163,
+      "mean_impact_pct": 1.64
+    },
+    {
+      "feature": "Lot Area",
+      "label_pt": "Área do terreno",
+      "mean_abs_shap_log": 0.01538,
+      "mean_impact_pct": 1.55
+    },
+    {
+      "feature": "HouseAge",
+      "label_pt": "Idade do imóvel",
+      "mean_abs_shap_log": 0.01233,
+      "mean_impact_pct": 1.24
+    },
+    {
+      "feature": "YearsSinceRemod",
+      "label_pt": "Anos desde a última reforma",
+      "mean_abs_shap_log": 0.01183,
+      "mean_impact_pct": 1.19
+    },
+    {
+      "feature": "Fireplaces",
+      "label_pt": "Número de lareiras",
+      "mean_abs_shap_log": 0.01121,
+      "mean_impact_pct": 1.13
+    },
+    {
+      "feature": "BsmtFin SF 1",
+      "label_pt": "Área acabada do porão (tipo 1)",
+      "mean_abs_shap_log": 0.01047,
+      "mean_impact_pct": 1.05
+    },
+    {
+      "feature": "Sale Condition",
+      "label_pt": "Condição da venda",
+      "mean_abs_shap_log": 0.01044,
+      "mean_impact_pct": 1.05
+    },
+    {
+      "feature": "Garage Cars",
+      "label_pt": "Vagas na garagem",
+      "mean_abs_shap_log": 0.01028,
+      "mean_impact_pct": 1.03
+    },
+    {
+      "feature": "Heating QC",
+      "label_pt": "Qualidade do aquecimento",
+      "mean_abs_shap_log": 0.01027,
+      "mean_impact_pct": 1.03
+    },
+    {
+      "feature": "Neighborhood",
+      "label_pt": "Bairro",
+      "mean_abs_shap_log": 0.01025,
+      "mean_impact_pct": 1.03
+    },
+    {
+      "feature": "Year Remod/Add",
+      "label_pt": "Ano da reforma",
+      "mean_abs_shap_log": 0.01008,
+      "mean_impact_pct": 1.01
+    }
+  ]
+}

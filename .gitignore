@@ -1,1 +1,28 @@
-/.venv
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment & local secrets
+.env
+.streamlit/secrets.toml
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
