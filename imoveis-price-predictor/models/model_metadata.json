@@ -1,5 +1,5 @@
 {
-  "trained_at_utc": "2026-12-10T14:03:31.418752+00:00",
+  "trained_at_utc": "2026-12-10T14:26:57.213956+00:00",
   "dataset": {
     "name": "Ames Housing Dataset (De Cock, 2011)",
     "raw_rows": 2930,
@@ -161,6 +161,200 @@
       "is_production": true
     }
   ],
+  "slice_evaluation": {
+    "by_price_tier": [
+      {
+        "segment": "Econômico (< $130k)",
+        "count": 147,
+        "MAE": 9925.56,
+        "MedianAE": 7223.18,
+        "RMSE": 14159.67,
+        "MAPE": 11.93,
+        "coverage_pct": 71.4
+      },
+      {
+        "segment": "Intermediário ($130k–$220k)",
+        "count": 303,
+        "MAE": 9524.27,
+        "MedianAE": 7011.84,
+        "RMSE": 14098.57,
+        "MAPE": 5.76,
+        "coverage_pct": 84.5
+      },
+      {
+        "segment": "Alto padrão (> $220k)",
+        "count": 136,
+        "MAE": 20843.58,
+        "MedianAE": 14271.79,
+        "RMSE": 31632.05,
+        "MAPE": 6.9,
+        "coverage_pct": 77.9
+      }
+    ],
+    "by_era": [
+      {
+        "segment": "Histórico (< 1960)",
+        "count": 183,
+        "MAE": 11098.35,
+        "MedianAE": 7123.69,
+        "RMSE": 16866.42,
+        "MAPE": 10.31,
+        "coverage_pct": 77.6
+      },
+      {
+        "segment": "Clássico (1960–1994)",
+        "count": 202,
+        "MAE": 11368.29,
+        "MedianAE": 7622.89,
+        "RMSE": 19352.49,
+        "MAPE": 7.05,
+        "coverage_pct": 80.7
+      },
+      {
+        "segment": "Moderno (≥ 1995)",
+        "count": 201,
+        "MAE": 14190.28,
+        "MedianAE": 9092.72,
+        "RMSE": 22088.48,
+        "MAPE": 5.61,
+        "coverage_pct": 80.6
+      }
+    ],
+    "by_quality_band": [
+      {
+        "segment": "Básico (1–4)",
+        "count": 50,
+        "MAE": 10672.27,
+        "MedianAE": 7809.93,
+        "RMSE": 14419.04,
+        "MAPE": 17.37,
+        "coverage_pct": 78.0
+      },
+      {
+        "segment": "Padrão (5–6)",
+        "count": 318,
+        "MAE": 9718.87,
+        "MedianAE": 6857.33,
+        "RMSE": 15094.57,
+        "MAPE": 6.79,
+        "coverage_pct": 81.4
+      },
+      {
+        "segment": "Superior (7–8)",
+        "count": 197,
+        "MAE": 15168.19,
+        "MedianAE": 9152.61,
+        "RMSE": 23506.43,
+        "MAPE": 6.43,
+        "coverage_pct": 76.6
+      },
+      {
+        "segment": "Luxo (9–10)",
+        "count": 21,
+        "MAE": 27013.97,
+        "MedianAE": 18900.56,
+        "RMSE": 40282.78,
+        "MAPE": 6.7,
+        "coverage_pct": 85.7
+      }
+    ]
+  },
+  "training_distribution": {
+    "Gr Liv Area": {
+      "min": 334.0,
+      "p01": 672.0,
+      "p05": 864.0,
+      "p50": 1452.0,
+      "p95": 2470.0,
+      "p99": 2870.4,
+      "max": 4476.0
+    },
+    "Total Bsmt SF": {
+      "min": 0.0,
+      "p01": 0.0,
+      "p05": 448.0,
+      "p50": 990.0,
+      "p95": 1752.0,
+      "p99": 2165.8,
+      "max": 3206.0
+    },
+    "TotalSF": {
+      "min": 334.0,
+      "p01": 998.4,
+      "p05": 1518.0,
+      "p50": 2448.0,
+      "p95": 3932.0,
+      "p99": 4835.0,
+      "max": 6872.0
+    },
+    "Lot Area": {
+      "min": 1300.0,
+      "p01": 1680.0,
+      "p05": 3182.0,
+      "p50": 9399.0,
+      "p95": 16905.0,
+      "p99": 34383.2,
+      "max": 215245.0
+    },
+    "Year Built": {
+      "min": 1872.0,
+      "p01": 1900.0,
+      "p05": 1915.0,
+      "p50": 1972.0,
+      "p95": 2007.0,
+      "p99": 2008.0,
+      "max": 2010.0
+    },
+    "Overall Qual": {
+      "min": 1.0,
+      "p01": 3.0,
+      "p05": 4.0,
+      "p50": 6.0,
+      "p95": 8.0,
+      "p99": 10.0,
+      "max": 10.0
+    },
+    "Overall Cond": {
+      "min": 1.0,
+      "p01": 3.0,
+      "p05": 4.0,
+      "p50": 5.0,
+      "p95": 8.0,
+      "p99": 9.0,
+      "max": 9.0
+    },
+    "Garage Cars": {
+      "min": 0.0,
+      "p01": 0.0,
+      "p05": 0.0,
+      "p50": 2.0,
+      "p95": 3.0,
+      "p99": 3.0,
+      "max": 5.0
+    },
+    "Bedroom AbvGr": {
+      "min": 0.0,
+      "p01": 1.0,
+      "p05": 2.0,
+      "p50": 3.0,
+      "p95": 4.0,
+      "p99": 5.0,
+      "max": 8.0
+    },
+    "Full Bath": {
+      "min": 0.0,
+      "p01": 1.0,
+      "p05": 1.0,
+      "p50": 2.0,
+      "p95": 2.0,
+      "p99": 3.0,
+      "max": 4.0
+    },
+    "bsmt_to_liv_ratio": {
+      "p50": 0.77,
+      "p99": 1.025
+    }
+  },
   "global_shap": [
     {
       "feature": "TotalSF",

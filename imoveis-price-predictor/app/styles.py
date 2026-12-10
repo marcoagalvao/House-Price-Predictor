@@ -55,18 +55,19 @@ html, body, [class*="css"] {
 
 .block-container {
     max-width: 1360px;
-    padding-top: 1.5rem !important;
+    padding-top: 2.25rem !important;
     padding-bottom: 3.5rem !important;
     padding-left: 2rem !important;
     padding-right: 2rem !important;
 }
 
-/* Hide default Streamlit hamburger & footer clutter while keeping header spacing tidy */
+/* Hide default Streamlit chrome clutter while keeping clean layout */
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
+[data-testid="stToolbar"] { visibility: hidden; }
 header[data-testid="stHeader"] {
-    background-color: rgba(244, 246, 248, 0.85);
-    backdrop-filter: blur(8px);
+    background-color: transparent;
+    height: 1.5rem;
 }
 
 h1, h2, h3, h4 {
@@ -434,6 +435,78 @@ h1, h2, h3, h4 {
 .method-note strong {
     color: var(--ink-primary);
 }
+
+/* Out-of-distribution alert callout */
+.ood-banner {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-left: 3px solid #B45309;
+    border-radius: 8px;
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 1rem;
+    color: #78350F;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+
+.ood-banner-title {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #92400E;
+    margin-bottom: 0.3rem;
+}
+
+.ood-banner ul {
+    margin: 0.25rem 0 0 1.15rem;
+    padding: 0;
+}
+
+/* A/B side-by-side comparison header */
+.ab-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 900px) {
+    .ab-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ab-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    padding: 0.95rem 1.1rem;
+}
+
+.ab-card-highlight {
+    border-top: 3px solid var(--accent);
+}
+
+.ab-card-tag {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 0.25rem;
+}
+
+.ab-card-price {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.45rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.ab-card-sub {
+    font-size: 0.78rem;
+    color: var(--ink-secondary);
+    margin-top: 0.2rem;
+}
 </style>
 """
 
@@ -573,6 +646,54 @@ def render_model_kpi_grid(metadata: dict) -> str:
             <div class="metric-box-label">Cobertura P10–P90</div>
             <div class="metric-box-val">{cqr['empirical_coverage_holdout_pct']:.1f}%</div>
             <div class="metric-box-note">Alvo {cqr['target_coverage_pct']:.0f}% · ±{cqr['median_relative_half_width_pct']:.1f}% med.</div>
+        </div>
+    </div>
+    """
+
+
+def render_ood_banner(ood: dict) -> str:
+    """Render an amber extrapolation notice when user inputs exceed P01–P99 training bounds."""
+    if ood.get("status") != "ood" or not ood.get("alerts"):
+        return ""
+    items = "".join(f"<li>{a['message']}</li>" for a in ood["alerts"])
+    return f"""
+    <div class="ood-banner">
+        <div class="ood-banner-title">Aviso de extrapolação (Out-of-Distribution)</div>
+        <div>Um ou mais parâmetros estão fora da faixa típica (P01–P99) observada no treino de Ames. A estimativa e a faixa P10–P90 têm menor confiabilidade estatística nesta região:</div>
+        <ul>{items}</ul>
+    </div>
+    """
+
+
+def render_ab_comparison_cards(
+    comp: dict,
+    nb_a: str,
+    nb_b: str,
+    unit: str,
+) -> str:
+    """Render the 3-column summary comparing Reference Property A vs Current Property B."""
+    delta = comp["delta_price_usd"]
+    delta_pct = comp["delta_price_pct"]
+    delta_sign = "+" if delta >= 0 else "-"
+    delta_color = "#157A5C" if delta >= 0 else "#B83A2D"
+    u_suffix = "/m²" if unit == "m²" else "/ft²"
+
+    return f"""
+    <div class="ab-grid">
+        <div class="ab-card">
+            <div class="ab-card-tag">Imóvel A · Referência fixada</div>
+            <div class="ab-card-price">${comp['price_a']:,.0f}</div>
+            <div class="ab-card-sub">{nb_a} · ${comp['unit_price_a']:,.0f}{u_suffix}</div>
+        </div>
+        <div class="ab-card ab-card-highlight">
+            <div class="ab-card-tag">Imóvel B · Simulação atual</div>
+            <div class="ab-card-price">${comp['price_b']:,.0f}</div>
+            <div class="ab-card-sub">{nb_b} · ${comp['unit_price_b']:,.0f}{u_suffix}</div>
+        </div>
+        <div class="ab-card">
+            <div class="ab-card-tag">Diferença líquida (B − A)</div>
+            <div class="ab-card-price" style="color:{delta_color};">{delta_sign}${abs(delta):,.0f}</div>
+            <div class="ab-card-sub">{delta_pct:+.1f}% no valor total · {comp['delta_unit_price']:+,.0f} USD{u_suffix}</div>
         </div>
     </div>
     """

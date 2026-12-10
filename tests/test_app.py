@@ -5,19 +5,29 @@ from __future__ import annotations
 import pytest
 
 from app.charts import (
+    make_ab_delta_chart,
     make_actual_vs_predicted_chart,
     make_global_shap_chart,
     make_market_neighborhood_chart,
     make_market_scatter_chart,
     make_residuals_chart,
     make_shap_waterfall_chart,
+    make_slice_evaluation_chart,
     make_valuation_range_chart,
     make_what_if_chart,
 )
-from app.styles import render_model_kpi_grid, render_studio_header, render_valuation_hero
+from app.styles import (
+    render_ab_comparison_cards,
+    render_model_kpi_grid,
+    render_ood_banner,
+    render_studio_header,
+    render_valuation_hero,
+)
 from src.config import NEIGHBORHOOD_NAMES, PROPERTY_PRESETS
 from src.inference import (
     PropertyInput,
+    compare_properties,
+    detect_out_of_distribution,
     explain_prediction_shap,
     find_comparable_homes,
     load_model_bundle,
@@ -93,3 +103,17 @@ def test_market_and_diagnostic_charts_build_cleanly(bundle):
     assert len(make_actual_vs_predicted_chart(bundle.holdout_eval).data) == 3
     assert len(make_residuals_chart(bundle.holdout_eval).data) == 1
     assert len(make_global_shap_chart(bundle.metadata["global_shap"]).data) == 1
+    for key in ("by_price_tier", "by_era", "by_quality_band"):
+        assert len(make_slice_evaluation_chart(bundle.metadata["slice_evaluation"][key]).data) == 2
+
+    prop_a = PropertyInput(overall_qual=5)
+    prop_b = PropertyInput(overall_qual=8)
+    va, vb = predict_valuation(prop_a, bundle), predict_valuation(prop_b, bundle)
+    sa = explain_prediction_shap(va["input_df"], bundle, va["predicted_price"])
+    sb = explain_prediction_shap(vb["input_df"], bundle, vb["predicted_price"])
+    comp = compare_properties(prop_a, va, sa, prop_b, vb, sb)
+    assert len(make_ab_delta_chart(comp).data) == 1
+    assert "Diferença líquida" in render_ab_comparison_cards(comp, "College Creek", "College Creek", "m²")
+
+    ood = detect_out_of_distribution(PropertyInput(gr_liv_area_sqft=4500.0), bundle.metadata)
+    assert "Out-of-Distribution" in render_ood_banner(ood)

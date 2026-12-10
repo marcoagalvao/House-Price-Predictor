@@ -687,5 +687,214 @@ def build_appraisal_report_markdown(
     return "\n".join(lines)
 
 
+def detect_out_of_distribution(
+    prop: PropertyInput,
+    metadata: dict,
+    unit: str = "m²",
+) -> dict[str, object]:
+    """Check whether property inputs fall outside empirical training bounds (P01–P99)."""
+    dist = metadata.get("training_distribution", {})
+    if not dist:
+        return {"status": "normal", "n_alerts": 0, "alerts": []}
+
+    alerts: list[dict[str, str]] = []
+
+    def _fmt_area(sqft_val: float) -> str:
+        if unit == "m²":
+            return f"{sqft_to_sqm(sqft_val):,.0f} m²"
+        return f"{sqft_val:,.0f} ft²"
+
+    area_checks = [
+        ("Gr Liv Area", "Área útil", prop.gr_liv_area_sqft, True, True),
+        ("Total Bsmt SF", "Área do porão", prop.total_bsmt_sf_sqft, False, True),
+        ("TotalSF", "Área construída total", prop.total_sf_sqft, True, True),
+        ("Lot Area", "Área do terreno", prop.lot_area_sqft, True, True),
+    ]
+    for feat, label_pt, val, check_low, check_high in area_checks:
+        stats = dist.get(feat)
+        if not stats:
+            continue
+        if check_high and val > stats["p99"]:
+            alerts.append(
+                {
+                    "feature": feat,
+                    "label_pt": label_pt,
+                    "severity": "high",
+                    "message": (
+                        f"{label_pt} ({_fmt_area(val)}) excede o P99 do treino "
+                        f"({_fmt_area(stats['p99'])}) — estimativa em zona de extrapolação."
+                    ),
+                }
+            )
+        elif check_low and val < stats["p01"]:
+            alerts.append(
+                {
+                    "feature": feat,
+                    "label_pt": label_pt,
+                    "severity": "medium",
+                    "message": (
+                        f"{label_pt} ({_fmt_area(val)}) está abaixo do P01 do treino "
+                        f"({_fmt_area(stats['p01'])})."
+                    ),
+                }
+            )
+
+    yb_stats = dist.get("Year Built")
+    if yb_stats and prop.year_built < yb_stats["p01"]:
+        alerts.append(
+            {
+                "feature": "Year Built",
+                "label_pt": "Ano de construção",
+                "severity": "medium",
+                "message": (
+                    f"Ano de construção ({prop.year_built}) anterior ao P01 da base "
+                    f"({int(yb_stats['p01'])})."
+                ),
+            }
+        )
+
+    ratio_stats = dist.get("bsmt_to_liv_ratio")
+    if ratio_stats and prop.total_bsmt_sf_sqft > 0:
+        ratio = prop.total_bsmt_sf_sqft / max(prop.gr_liv_area_sqft, 1.0)
+        if ratio > max(1.35, float(ratio_stats["p99"])):
+            alerts.append(
+                {
+                    "feature": "Total Bsmt SF",
+                    "label_pt": "Proporção porão/área útil",
+                    "severity": "high",
+                    "message": (
+                        f"Porão ({_fmt_area(prop.total_bsmt_sf_sqft)}) muito superior à área "
+                        f"útil ({_fmt_area(prop.gr_liv_area_sqft)}), combinação rara na base Ames."
+                    ),
+                }
+            )
+
+    return {
+        "status": "ood" if alerts else "normal",
+        "n_alerts": len(alerts),
+        "alerts": alerts,
+    }
+
+
+def compare_properties(
+    prop_a: PropertyInput,
+    val_a: dict[str, object],
+    shap_a: dict[str, object],
+    prop_b: PropertyInput,
+    val_b: dict[str, object],
+    shap_b: dict[str, object],
+    unit: str = "m²",
+    top_n: int = 8,
+) -> dict[str, object]:
+    """Compare Property A (reference) vs Property B (current) with exact SHAP delta bridge."""
+    price_a = float(val_a["predicted_price"])
+    price_b = float(val_b["predicted_price"])
+    delta_price = price_b - price_a
+    delta_pct = (delta_price / price_a * 100.0) if price_a > 0 else 0.0
+
+    unit_a = float(val_a["price_per_sqm_liv"] if unit == "m²" else val_a["price_per_sqft_liv"])
+    unit_b = float(val_b["price_per_sqm_liv"] if unit == "m²" else val_b["price_per_sqft_liv"])
+
+    df_a = shap_a["all_factors"][["feature", "label_pt", "impact_dollar"]].rename(
+        columns={"impact_dollar": "impact_a"}
+    )
+    df_b = shap_b["all_factors"][["feature", "label_pt", "impact_dollar"]].rename(
+        columns={"impact_dollar": "impact_b"}
+    )
+    merged = pd.merge(df_a, df_b, on=["feature", "label_pt"], how="outer").fillna(0.0)
+    merged["delta_dollar"] = merged["impact_b"] - merged["impact_a"]
+    merged["abs_delta"] = merged["delta_dollar"].abs()
+    merged = merged.sort_values("abs_delta", ascending=False).reset_index(drop=True)
+
+    area_fmt = (
+        (lambda sf: f"{sqft_to_sqm(sf):,.0f} m²")
+        if unit == "m²"
+        else (lambda sf: f"{sf:,.0f} ft²")
+    )
+    nb_a = NEIGHBORHOOD_NAMES.get(prop_a.neighborhood, prop_a.neighborhood)
+    nb_b = NEIGHBORHOOD_NAMES.get(prop_b.neighborhood, prop_b.neighborhood)
+
+    spec_rows = [
+        ("Bairro", nb_a, nb_b),
+        ("Qualidade geral", f"{prop_a.overall_qual}/10", f"{prop_b.overall_qual}/10"),
+        ("Área útil", area_fmt(prop_a.gr_liv_area_sqft), area_fmt(prop_b.gr_liv_area_sqft)),
+        ("Área do porão", area_fmt(prop_a.total_bsmt_sf_sqft), area_fmt(prop_b.total_bsmt_sf_sqft)),
+        ("Área do terreno", area_fmt(prop_a.lot_area_sqft), area_fmt(prop_b.lot_area_sqft)),
+        ("Ano de construção", str(prop_a.year_built), str(prop_b.year_built)),
+        ("Cozinha", prop_a.kitchen_qual, prop_b.kitchen_qual),
+        (
+            "Quartos / Banheiros",
+            f"{prop_a.bedrooms}q · {prop_a.full_bath}b · {prop_a.half_bath}l",
+            f"{prop_b.bedrooms}q · {prop_b.full_bath}b · {prop_b.half_bath}l",
+        ),
+        ("Vagas / Lareiras", f"{prop_a.garage_cars} · {prop_a.fireplaces}", f"{prop_b.garage_cars} · {prop_b.fireplaces}"),
+        (
+            "Ar central",
+            "Sim" if prop_a.central_air else "Não",
+            "Sim" if prop_b.central_air else "Não",
+        ),
+    ]
+    spec_diff = pd.DataFrame(
+        spec_rows, columns=["Atributo", "Imóvel A (Referência)", "Imóvel B (Atual)"]
+    )
+    spec_diff["Alterado"] = spec_diff["Imóvel A (Referência)"] != spec_diff["Imóvel B (Atual)"]
+
+    return {
+        "price_a": price_a,
+        "price_b": price_b,
+        "delta_price_usd": delta_price,
+        "delta_price_pct": delta_pct,
+        "unit_price_a": unit_a,
+        "unit_price_b": unit_b,
+        "delta_unit_price": unit_b - unit_a,
+        "top_delta_drivers": merged.head(top_n),
+        "all_delta_drivers": merged,
+        "spec_comparison": spec_diff,
+    }
+
+
+def generate_plain_summary(
+    prop: PropertyInput,
+    valuation: dict[str, object],
+    shap_result: dict[str, object],
+) -> str:
+    """Generate a concise, plain-language PT-BR explanation for non-technical readers."""
+    nb_label = NEIGHBORHOOD_NAMES.get(prop.neighborhood, prop.neighborhood)
+    delta_nb = float(valuation["delta_vs_nb_pct"])
+    p10 = float(valuation["p10_price"])
+    p90 = float(valuation["p90_price"])
+    cov = float(valuation["empirical_coverage_pct"])
+
+    if delta_nb >= 4.0:
+        pos_text = f"<strong>{delta_nb:+.1f}% acima</strong> da mediana de {nb_label}"
+    elif delta_nb <= -4.0:
+        pos_text = f"<strong>{abs(delta_nb):.1f}% abaixo</strong> da mediana de {nb_label}"
+    else:
+        pos_text = f"<strong>alinhado</strong> à mediana de {nb_label} ({delta_nb:+.1f}%)"
+
+    top_df = shap_result["top_factors"]
+    pos_drivers = top_df[top_df["impact_dollar"] > 0].head(2)
+    neg_drivers = top_df[top_df["impact_dollar"] < 0].head(1)
+
+    parts = [f"Este imóvel está avaliado {pos_text}."]
+    if not pos_drivers.empty:
+        up_list = " e ".join(
+            f"<strong>{r['label_pt']}</strong> (+${r['impact_dollar']:,.0f})"
+            for _, r in pos_drivers.iterrows()
+        )
+        parts.append(f"Os principais fatores de valorização foram {up_list}.")
+    if not neg_drivers.empty:
+        nr = neg_drivers.iloc[0]
+        parts.append(
+            f"O principal fator que puxou o valor para baixo foi "
+            f"<strong>{nr['label_pt']}</strong> (-${abs(nr['impact_dollar']):,.0f})."
+        )
+    parts.append(
+        f"A faixa realista de negociação vai de <strong>${p10:,.0f} a ${p90:,.0f}</strong> "
+        f"(intervalo calibrado que acertou {cov:.0f}% das vendas reais no teste)."
+    )
+    return " ".join(parts)
+
+
 def property_to_dict(prop: PropertyInput) -> dict[str, object]:
     return asdict(prop)

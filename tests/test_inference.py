@@ -8,8 +8,11 @@ from src.inference import (
     PropertyInput,
     build_appraisal_report_markdown,
     build_consistent_property_frame,
+    compare_properties,
+    detect_out_of_distribution,
     explain_prediction_shap,
     find_comparable_homes,
+    generate_plain_summary,
     load_model_bundle,
     predict_valuation,
     simulate_what_if_scenarios,
@@ -136,3 +139,38 @@ def test_comparable_homes_and_what_if_and_report(bundle):
     report = build_appraisal_report_markdown(prop, val, shap_res, comps, what_if, unit="m²")
     assert "Laudo Estimativo de Valor Imobiliário" in report
     assert "Imóveis Comparáveis Reais" in report
+
+    summary = generate_plain_summary(prop, val, shap_res)
+    assert "Este imóvel está avaliado" in summary
+
+
+def test_ood_detection_normal_vs_extreme(bundle):
+    normal_prop = PropertyInput()
+    ood_normal = detect_out_of_distribution(normal_prop, bundle.metadata, unit="m²")
+    assert ood_normal["status"] == "normal"
+    assert ood_normal["n_alerts"] == 0
+
+    extreme_prop = PropertyInput(
+        gr_liv_area_sqft=4500.0,
+        total_bsmt_sf_sqft=2500.0,
+        lot_area_sqft=60000.0,
+    )
+    ood_extreme = detect_out_of_distribution(extreme_prop, bundle.metadata, unit="m²")
+    assert ood_extreme["status"] == "ood"
+    assert ood_extreme["n_alerts"] >= 2
+
+
+def test_ab_comparison_reconciles_price_delta_exactly(bundle):
+    prop_a = PropertyInput(neighborhood="BrkSide", overall_qual=5, gr_liv_area_sqft=1100.0)
+    prop_b = PropertyInput(neighborhood="NridgHt", overall_qual=9, gr_liv_area_sqft=2500.0)
+
+    val_a = predict_valuation(prop_a, bundle)
+    val_b = predict_valuation(prop_b, bundle)
+    shap_a = explain_prediction_shap(val_a["input_df"], bundle, val_a["predicted_price"])
+    shap_b = explain_prediction_shap(val_b["input_df"], bundle, val_b["predicted_price"])
+
+    comp = compare_properties(prop_a, val_a, shap_a, prop_b, val_b, shap_b, unit="m²")
+    assert comp["delta_price_usd"] > 100_000
+    reconciled_delta = comp["all_delta_drivers"]["delta_dollar"].sum()
+    assert reconciled_delta == pytest.approx(comp["delta_price_usd"], abs=1.0)
+    assert comp["spec_comparison"]["Alterado"].any()

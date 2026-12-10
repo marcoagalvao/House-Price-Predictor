@@ -25,7 +25,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Lint with Ruff
-        run: ruff check imoveis-price-predictor/src imoveis-price-predictor/app tests
+        run: ruff check imoveis-price-predictor/src imoveis-price-predictor/app imoveis-price-predictor/api tests
 
       - name: Run automated test suite
         run: pytest

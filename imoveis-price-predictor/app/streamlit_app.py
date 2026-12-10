@@ -16,18 +16,22 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.charts import (  # noqa: E402
+    make_ab_delta_chart,
     make_actual_vs_predicted_chart,
     make_global_shap_chart,
     make_market_neighborhood_chart,
     make_market_scatter_chart,
     make_residuals_chart,
     make_shap_waterfall_chart,
+    make_slice_evaluation_chart,
     make_valuation_range_chart,
     make_what_if_chart,
 )
 from app.styles import (  # noqa: E402
     CUSTOM_CSS,
+    render_ab_comparison_cards,
     render_model_kpi_grid,
+    render_ood_banner,
     render_studio_header,
     render_valuation_hero,
 )
@@ -43,8 +47,11 @@ from src.inference import (  # noqa: E402
     ModelBundle,
     PropertyInput,
     build_appraisal_report_markdown,
+    compare_properties,
+    detect_out_of_distribution,
     explain_prediction_shap,
     find_comparable_homes,
+    generate_plain_summary,
     load_model_bundle,
     predict_valuation,
     property_to_dict,
@@ -150,6 +157,27 @@ init_state()
 
 st.markdown(render_studio_header(bundle.metadata), unsafe_allow_html=True)
 
+with st.expander("Como usar e interpretar este avaliador (guia rápido em 30 segundos)", expanded=False):
+    g1, g2, g3 = st.columns(3, gap="medium")
+    with g1:
+        st.markdown(
+            "**1. Escolha ou personalize o imóvel**\n\n"
+            "Clique em um dos 3 perfis prontos (Compacta, Familiar ou Alto padrão) ou ajuste bairro, "
+            "área, qualidade e ano de construção no painel esquerdo. Alterne livremente entre **m²** e **ft²**."
+        )
+    with g2:
+        st.markdown(
+            "**2. Entenda o preço e a faixa P10–P90**\n\n"
+            "O valor principal é a melhor estimativa em dólares (mercado histórico de Ames, EUA). "
+            "A faixa P10–P90 não é uma margem fixa: ela é calibrada estatisticamente para conter cerca de **8 em cada 10** vendas reais."
+        )
+    with g3:
+        st.markdown(
+            "**3. Veja o porquê e simule cenários**\n\n"
+            "Explore **Composição do preço** para ver quanto cada característica somou ou descontou, "
+            "confira **5 casas reais parecidas**, simule **reformas** ou **fixe um imóvel A** para comparar lado a lado."
+        )
+
 tab_val, tab_market, tab_eng = st.tabs(
     ["Avaliador de imóveis", "Explorador de mercado", "Engenharia e modelo"]
 )
@@ -158,6 +186,9 @@ tab_val, tab_market, tab_eng = st.tabs(
 # TAB 1 — AVALIADOR DE IMÓVEIS
 # =============================================================================
 with tab_val:
+    st.caption(
+        "Comece com um perfil pronto ou ajuste os dados do imóvel abaixo — o preço e os gráficos atualizam automaticamente:"
+    )
     # Top utility bar: Quick presets + unit switch
     u_col1, u_col2 = st.columns([2.2, 1.0], gap="medium")
     with u_col1:
@@ -337,6 +368,7 @@ with tab_val:
 
     t0 = time.perf_counter()
     valuation = predict_valuation(prop, bundle)
+    ood_check = detect_out_of_distribution(prop, bundle.metadata, unit=unit)
     shap_result = explain_prediction_shap(
         valuation["input_df"], bundle, valuation["predicted_price"], top_n=8
     )
@@ -347,6 +379,35 @@ with tab_val:
         prop, bundle, valuation["predicted_price"], unit=unit
     )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    # Allow pinning current property as Reference A inside left rail
+    with rail_col:
+        pin_c1, pin_c2 = st.columns([1.4, 1.0], gap="small")
+        with pin_c1:
+            if st.button(
+                "Fixar como Imóvel A (referência)",
+                key="btn_pin_ref_a",
+                width="stretch",
+                help="Salva a configuração atual como Imóvel A para comparar lado a lado com alterações futuras.",
+            ):
+                st.session_state["pinned_prop_a"] = prop
+                st.rerun()
+        with pin_c2:
+            if st.button(
+                "Limpar A",
+                key="btn_clear_ref_a",
+                disabled="pinned_prop_a" not in st.session_state,
+                width="stretch",
+            ):
+                st.session_state.pop("pinned_prop_a", None)
+                st.rerun()
+        if "pinned_prop_a" in st.session_state:
+            pa = st.session_state["pinned_prop_a"]
+            pa_nb = NEIGHBORHOOD_NAMES.get(pa.neighborhood, pa.neighborhood)
+            st.caption(
+                f"Referência A ativa: {pa_nb} · Qual. {pa.overall_qual}/10 · "
+                f"{sqft_to_sqm(pa.gr_liv_area_sqft):,.0f} m²."
+            )
 
     nb_label = NEIGHBORHOOD_NAMES.get(prop.neighborhood, prop.neighborhood)
     total_area_disp = float(liv_area_disp) + float(bsmt_area_disp)
@@ -364,6 +425,18 @@ with tab_val:
             unsafe_allow_html=True,
         )
 
+        # 1a. Plain-language executive takeaway for quick non-technical reading
+        plain_summary = generate_plain_summary(prop, valuation, shap_result)
+        st.markdown(
+            f"<div class='method-note' style='margin-top:0; margin-bottom:1rem;'>"
+            f"<strong>Leitura rápida:</strong> {plain_summary}</div>",
+            unsafe_allow_html=True,
+        )
+
+        # 1b. Out-of-Distribution alert (only when inputs exceed P01-P99 bounds)
+        if ood_check["status"] == "ood":
+            st.markdown(render_ood_banner(ood_check), unsafe_allow_html=True)
+
         # 2. Horizontal Calibrated Range Gauge
         with st.container(border=True):
             st.markdown(
@@ -378,20 +451,22 @@ with tab_val:
                 config={"displayModeBar": False},
             )
 
-        # 3. Analytical Sub-tabs (SHAP Bridge | Real Comps | What-If Upgrades)
-        sub_shap, sub_comps, sub_whatif = st.tabs(
+        # 3. Analytical Sub-tabs (SHAP Bridge | Real Comps | What-If Upgrades | A vs B)
+        sub_shap, sub_comps, sub_whatif, sub_ab = st.tabs(
             [
                 "Composição do preço (SHAP)",
                 "Imóveis comparáveis reais",
                 "Simulador de valorização",
+                "Comparar A vs. B",
             ]
         )
 
         with sub_shap:
             st.markdown(
                 "<div class='section-caption'>"
-                "Contribuição individual de cada característica (colunas one-hot agrupadas por variável original), "
-                "reconciliada exatamente em dólares da base de mercado até a estimativa final."
+                "<strong>Como ler este gráfico:</strong> começamos no preço base médio de Ames (barra azul à esquerda). "
+                "Barras <strong>verdes</strong> mostram o que valorizou este imóvel e barras <strong>vermelhas</strong> o que descontou, "
+                "fechando exatamente na estimativa final à direita."
                 "</div>",
                 unsafe_allow_html=True,
             )
@@ -503,6 +578,71 @@ with tab_val:
                 },
             )
 
+        with sub_ab:
+            if "pinned_prop_a" not in st.session_state:
+                st.markdown(
+                    "<div class='method-note'><strong>Compare dois imóveis lado a lado:</strong> "
+                    "fixe a simulação atual como <strong>Imóvel A (referência)</strong> ou compare "
+                    "diretamente contra a residência familiar padrão para visualizar quais fatores "
+                    "SHAP explicam a diferença de preço entre ambos.</div>",
+                    unsafe_allow_html=True,
+                )
+                ab_cta1, ab_cta2 = st.columns(2, gap="small")
+                with ab_cta1:
+                    if st.button(
+                        "Fixar imóvel atual como A",
+                        key="btn_ab_pin_here",
+                        width="stretch",
+                    ):
+                        st.session_state["pinned_prop_a"] = prop
+                        st.rerun()
+                with ab_cta2:
+                    if st.button(
+                        "Usar Residência Familiar como A",
+                        key="btn_ab_pin_familiar",
+                        width="stretch",
+                    ):
+                        fam = PROPERTY_PRESETS["familiar"]
+                        st.session_state["pinned_prop_a"] = PropertyInput(
+                            **{k: v for k, v in fam.items() if k not in ("label", "subtitle")}
+                        )
+                        st.rerun()
+            else:
+                prop_a = st.session_state["pinned_prop_a"]
+                val_a = predict_valuation(prop_a, bundle)
+                shap_a = explain_prediction_shap(
+                    val_a["input_df"], bundle, val_a["predicted_price"], top_n=8
+                )
+                comp = compare_properties(
+                    prop_a, val_a, shap_a, prop, valuation, shap_result, unit=unit, top_n=8
+                )
+                nb_a_label = NEIGHBORHOOD_NAMES.get(prop_a.neighborhood, prop_a.neighborhood)
+
+                st.markdown(
+                    render_ab_comparison_cards(comp, nb_a_label, nb_label, unit=unit),
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    "<div class='section-caption'>Decomposição SHAP da diferença de valor entre Imóvel A (referência) e Imóvel B (atual):</div>",
+                    unsafe_allow_html=True,
+                )
+                st.plotly_chart(
+                    make_ab_delta_chart(comp),
+                    width="stretch",
+                    theme=None,
+                    config={"displayModeBar": False},
+                )
+                st.dataframe(
+                    comp["spec_comparison"][
+                        ["Atributo", "Imóvel A (Referência)", "Imóvel B (Atual)", "Alterado"]
+                    ],
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Alterado": st.column_config.CheckboxColumn("Alterado", disabled=True),
+                    },
+                )
+
         # 4. Export actions + latency caption
         st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
         exp_c1, exp_c2, exp_c3 = st.columns([1.2, 1.2, 1.6])
@@ -555,18 +695,20 @@ with tab_market:
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Mediana geral (Ames)", f"${ref_df[TARGET].median():,.0f}")
     m2.metric(
-        "Intervalo interquartil (P25–P75)",
-        f"${ref_df[TARGET].quantile(0.25):,.0f} – ${ref_df[TARGET].quantile(0.75):,.0f}",
+        "Faixa central (P25–P75)",
+        f"${ref_df[TARGET].quantile(0.25)/1000:.0f}k – ${ref_df[TARGET].quantile(0.75)/1000:.0f}k",
     )
     m3.metric(
         "Bairro mais valorizado",
         NEIGHBORHOOD_NAMES.get(top_nb_code, top_nb_code),
         f"Mediana ${nb_stats.max():,.0f}",
+        delta_color="off",
     )
     m4.metric(
         "Bairro mais acessível",
         NEIGHBORHOOD_NAMES.get(low_nb_code, low_nb_code),
         f"Mediana ${nb_stats.min():,.0f}",
+        delta_color="off",
     )
 
     st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
@@ -637,6 +779,18 @@ with tab_market:
 # TAB 3 — ENGENHARIA E MODELO (MODEL CARD & DIAGNOSTICS)
 # =============================================================================
 with tab_eng:
+    h_prod = bundle.metadata["production_model"]["metrics_holdout"]
+    cqr_meta = bundle.metadata["conformal_intervals"]
+    st.markdown(
+        f"<div class='method-note' style='margin-top:0; margin-bottom:1rem;'>"
+        f"<strong>Resumo executivo de desempenho (para leitura rápida):</strong> "
+        f"em 586 vendas reais nunca vistas durante o treino, o modelo acertou o preço com erro médio de "
+        f"<strong>${h_prod['MAE']:,.0f}</strong> (ou <strong>{h_prod['MAPE']:.1f}%</strong>, explicando "
+        f"<strong>{h_prod['R2']*100:.1f}%</strong> da variação dos preços). A faixa P10–P90 conteve o preço "
+        f"real de venda em <strong>{cqr_meta['empirical_coverage_holdout_pct']:.1f}%</strong> dos casos (meta: 80%)."
+        f"</div>",
+        unsafe_allow_html=True,
+    )
     st.markdown(render_model_kpi_grid(bundle.metadata), unsafe_allow_html=True)
 
     # Multi-model Benchmark Table
@@ -678,6 +832,63 @@ with tab_eng:
                 "Holdout R²": st.column_config.NumberColumn(format="%.4f"),
             },
         )
+
+    # Slice Evaluation (Error Analysis by Segment)
+    if "slice_evaluation" in bundle.metadata:
+        with st.container(border=True):
+            st.markdown(
+                "<div class='section-heading'>Análise de erro por segmento (Slice Evaluation)</div>"
+                "<div class='section-caption'>Auditoria do erro relativo (MAPE) e da calibração P10–P90 em subgrupos do holdout, expondo onde o modelo tem maior precisão e onde a dispersão aumenta.</div>",
+                unsafe_allow_html=True,
+            )
+            slice_key = st.radio(
+                "Dimensão de segmentação",
+                options=["by_price_tier", "by_era", "by_quality_band"],
+                format_func=lambda k: {
+                    "by_price_tier": "Por faixa de preço",
+                    "by_era": "Por era construtiva",
+                    "by_quality_band": "Por banda de qualidade",
+                }[k],
+                horizontal=True,
+                label_visibility="collapsed",
+            )
+            slices_data = bundle.metadata["slice_evaluation"][slice_key]
+            sl_c1, sl_c2 = st.columns([1.15, 1.15], gap="large")
+            with sl_c1:
+                st.plotly_chart(
+                    make_slice_evaluation_chart(
+                        slices_data,
+                        target_coverage=bundle.metadata["conformal_intervals"][
+                            "target_coverage_pct"
+                        ],
+                    ),
+                    width="stretch",
+                    theme=None,
+                    config={"displayModeBar": False},
+                )
+            with sl_c2:
+                sl_df = pd.DataFrame(slices_data)[
+                    ["segment", "count", "MAE", "MedianAE", "MAPE", "coverage_pct"]
+                ]
+                sl_df.columns = [
+                    "Segmento",
+                    "N",
+                    "MAE",
+                    "Med. |Erro|",
+                    "MAPE",
+                    "Cobert. (%)",
+                ]
+                st.dataframe(
+                    sl_df,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "MAE": st.column_config.NumberColumn(format="$%,.0f"),
+                        "Med. |Erro|": st.column_config.NumberColumn(format="$%,.0f"),
+                        "MAPE": st.column_config.NumberColumn(format="%.2f%%"),
+                        "Cobert. (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
+                )
 
     # Diagnostic Charts (Actual vs Predicted + Residuals)
     d_col1, d_col2 = st.columns(2, gap="large")

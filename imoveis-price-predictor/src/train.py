@@ -351,6 +351,107 @@ def compute_global_shap_importance(
     return rows[:top_n]
 
 
+def compute_slice_evaluation(
+    X_test: pd.DataFrame,
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    p10: np.ndarray,
+    p90: np.ndarray,
+) -> dict[str, list[dict[str, object]]]:
+    """Evaluate holdout performance and conformal coverage across domain segments."""
+    eval_df = pd.DataFrame(
+        {
+            "actual": y_true,
+            "pred": y_pred,
+            "covered": (y_true >= p10) & (y_true <= p90),
+            "year_built": X_test["Year Built"].to_numpy(dtype=float),
+            "overall_qual": X_test["Overall Qual"].to_numpy(dtype=float),
+        }
+    )
+
+    def _summarize(df_slice: pd.DataFrame, label: str) -> dict[str, object]:
+        metrics = evaluate_predictions(df_slice["actual"].to_numpy(), df_slice["pred"].to_numpy())
+        return {
+            "segment": label,
+            "count": int(len(df_slice)),
+            "MAE": metrics["MAE"],
+            "MedianAE": metrics["MedianAE"],
+            "RMSE": metrics["RMSE"],
+            "MAPE": metrics["MAPE"],
+            "coverage_pct": round(float(df_slice["covered"].mean() * 100.0), 1),
+        }
+
+    price_slices = [
+        ("Econômico (< $130k)", eval_df[eval_df["actual"] < 130_000]),
+        (
+            "Intermediário ($130k–$220k)",
+            eval_df[(eval_df["actual"] >= 130_000) & (eval_df["actual"] <= 220_000)],
+        ),
+        ("Alto padrão (> $220k)", eval_df[eval_df["actual"] > 220_000]),
+    ]
+
+    era_slices = [
+        ("Histórico (< 1960)", eval_df[eval_df["year_built"] < 1960]),
+        (
+            "Clássico (1960–1994)",
+            eval_df[(eval_df["year_built"] >= 1960) & (eval_df["year_built"] <= 1994)],
+        ),
+        ("Moderno (≥ 1995)", eval_df[eval_df["year_built"] >= 1995]),
+    ]
+
+    qual_slices = [
+        ("Básico (1–4)", eval_df[eval_df["overall_qual"] <= 4]),
+        ("Padrão (5–6)", eval_df[(eval_df["overall_qual"] >= 5) & (eval_df["overall_qual"] <= 6)]),
+        ("Superior (7–8)", eval_df[(eval_df["overall_qual"] >= 7) & (eval_df["overall_qual"] <= 8)]),
+        ("Luxo (9–10)", eval_df[eval_df["overall_qual"] >= 9]),
+    ]
+
+    return {
+        "by_price_tier": [_summarize(sub, lbl) for lbl, sub in price_slices if not sub.empty],
+        "by_era": [_summarize(sub, lbl) for lbl, sub in era_slices if not sub.empty],
+        "by_quality_band": [_summarize(sub, lbl) for lbl, sub in qual_slices if not sub.empty],
+    }
+
+
+def compute_training_distribution(X_train: pd.DataFrame) -> dict[str, dict[str, float]]:
+    """Record training feature quantiles strictly from X_train for runtime OOD detection."""
+    tracked = [
+        "Gr Liv Area",
+        "Total Bsmt SF",
+        "TotalSF",
+        "Lot Area",
+        "Year Built",
+        "Overall Qual",
+        "Overall Cond",
+        "Garage Cars",
+        "Bedroom AbvGr",
+        "Full Bath",
+    ]
+    dist: dict[str, dict[str, float]] = {}
+    for col in tracked:
+        if col not in X_train.columns:
+            continue
+        s = pd.to_numeric(X_train[col], errors="coerce").dropna()
+        dist[col] = {
+            "min": round(float(s.min()), 2),
+            "p01": round(float(s.quantile(0.01)), 2),
+            "p05": round(float(s.quantile(0.05)), 2),
+            "p50": round(float(s.quantile(0.50)), 2),
+            "p95": round(float(s.quantile(0.95)), 2),
+            "p99": round(float(s.quantile(0.99)), 2),
+            "max": round(float(s.max()), 2),
+        }
+
+    bsmt_ratio = (
+        X_train["Total Bsmt SF"].fillna(0.0) / X_train["Gr Liv Area"].clip(lower=1.0)
+    )
+    dist["bsmt_to_liv_ratio"] = {
+        "p50": round(float(bsmt_ratio.quantile(0.50)), 3),
+        "p99": round(float(bsmt_ratio.quantile(0.99)), 3),
+    }
+    return dist
+
+
 def main() -> None:
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -440,6 +541,19 @@ def main() -> None:
             f"(~{item['mean_impact_pct']:.1f}%)"
         )
 
+    print("\n=== Calculando análise de erro por segmento (Slice Evaluation) ===")
+    slice_eval = compute_slice_evaluation(
+        X_test, y_test_np, final_holdout_preds, test_p10, test_p90
+    )
+    for item in slice_eval["by_price_tier"]:
+        print(
+            f"  {item['segment']:28s} (n={item['count']:3d}) | "
+            f"MAE: ${item['MAE']:,.0f} | MAPE: {item['MAPE']:.2f}% | "
+            f"Cobertura: {item['coverage_pct']:.1f}%"
+        )
+
+    training_distribution = compute_training_distribution(X_train)
+
     # Save trained artifacts
     joblib.dump(final_point_pipe, MODEL_POINT_PATH)
     joblib.dump(q10_pipe, MODEL_Q10_PATH)
@@ -480,6 +594,8 @@ def main() -> None:
             "median_relative_half_width_pct": round(median_relative_half_width, 2),
         },
         "benchmarks": benchmarks,
+        "slice_evaluation": slice_eval,
+        "training_distribution": training_distribution,
         "global_shap": global_shap,
     }
 
@@ -505,6 +621,7 @@ def main() -> None:
                 "neighborhood": str(X_test.iloc[idx]["Neighborhood"]),
                 "overall_qual": int(X_test.iloc[idx]["Overall Qual"]),
                 "gr_liv_area": float(X_test.iloc[idx]["Gr Liv Area"]),
+                "year_built": int(X_test.iloc[idx]["Year Built"]),
             }
         )
 

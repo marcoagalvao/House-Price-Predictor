@@ -17,7 +17,7 @@ MONO_FONT = dict(family="JetBrains Mono, monospace", color=PALETTE["ink_primary"
 def _apply_clean_layout(fig: go.Figure, height: int = 360, margin: dict | None = None) -> go.Figure:
     fig.update_layout(
         height=height,
-        margin=margin or dict(l=16, r=20, t=28, b=24),
+        margin=margin or dict(l=24, r=28, t=34, b=36),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=BASE_FONT,
@@ -27,6 +27,8 @@ def _apply_clean_layout(fig: go.Figure, height: int = 360, margin: dict | None =
             font=dict(family="DM Sans, sans-serif", size=12, color="#FFFFFF"),
         ),
     )
+    fig.update_xaxes(automargin=True, title_standoff=10)
+    fig.update_yaxes(automargin=True, title_standoff=12)
     return fig
 
 
@@ -279,8 +281,8 @@ def make_what_if_chart(what_if_df: pd.DataFrame) -> go.Figure:
         zerolinecolor=PALETTE["border_strong"],
         tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
     )
-    fig.update_yaxes(tickfont=dict(size=12, color=PALETTE["ink_primary"]))
-    return _apply_clean_layout(fig, height=max(260, len(df) * 46 + 60), margin=dict(l=14, r=40, t=14, b=34))
+    fig.update_yaxes(tickfont=dict(size=11.5, color=PALETTE["ink_primary"]), automargin=True)
+    return _apply_clean_layout(fig, height=max(270, len(df) * 46 + 68), margin=dict(l=18, r=56, t=16, b=38))
 
 
 def make_market_neighborhood_chart(
@@ -338,8 +340,8 @@ def make_market_neighborhood_chart(
         else f"Mediana por área útil (USD/{unit})",
         tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
     )
-    fig.update_yaxes(tickfont=dict(size=11, color=PALETTE["ink_primary"]))
-    return _apply_clean_layout(fig, height=640, margin=dict(l=16, r=24, t=12, b=46))
+    fig.update_yaxes(tickfont=dict(size=11, color=PALETTE["ink_primary"]), automargin=True)
+    return _apply_clean_layout(fig, height=660, margin=dict(l=18, r=28, t=14, b=50))
 
 
 def make_market_scatter_chart(
@@ -418,14 +420,14 @@ def make_market_scatter_chart(
     fig.update_yaxes(
         title="Preço de venda (USD)",
         tickprefix="$",
-        tickformat=",.0f",
+        tickformat="~s",
         gridcolor="#EDF2F7",
         tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
     )
     fig.update_layout(
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
     )
-    return _apply_clean_layout(fig, height=440, margin=dict(l=16, r=16, t=34, b=46))
+    return _apply_clean_layout(fig, height=450, margin=dict(l=20, r=20, t=38, b=50))
 
 
 def make_actual_vs_predicted_chart(holdout_df: pd.DataFrame) -> go.Figure:
@@ -478,21 +480,21 @@ def make_actual_vs_predicted_chart(holdout_df: pd.DataFrame) -> go.Figure:
     fig.update_xaxes(
         title="Preço real de venda (USD)",
         tickprefix="$",
-        tickformat=",.0f",
+        tickformat="~s",
         gridcolor="#EDF2F7",
         tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
     )
     fig.update_yaxes(
         title="Preço previsto pelo modelo (USD)",
         tickprefix="$",
-        tickformat=",.0f",
+        tickformat="~s",
         gridcolor="#EDF2F7",
         tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
     )
     fig.update_layout(
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
     )
-    return _apply_clean_layout(fig, height=400, margin=dict(l=16, r=16, t=36, b=46))
+    return _apply_clean_layout(fig, height=410, margin=dict(l=20, r=20, t=40, b=50))
 
 
 def make_residuals_chart(holdout_df: pd.DataFrame) -> go.Figure:
@@ -555,3 +557,123 @@ def make_global_shap_chart(global_shap: list[dict]) -> go.Figure:
     )
     fig.update_yaxes(tickfont=dict(size=11.5, color=PALETTE["ink_primary"]))
     return _apply_clean_layout(fig, height=450, margin=dict(l=16, r=36, t=14, b=46))
+
+
+def make_ab_delta_chart(comp: dict) -> go.Figure:
+    """Horizontal diverging bar chart showing exact SHAP dollar deltas (Property B minus A)."""
+    df = comp["top_delta_drivers"].copy()
+    df = df[df["abs_delta"] >= 50.0].sort_values("delta_dollar", ascending=True)
+    if df.empty:
+        fig = go.Figure()
+        fig.add_annotation(
+            text="Imóvel A e Imóvel B possuem a mesma configuração.",
+            x=0.5,
+            y=0.5,
+            xref="paper",
+            yref="paper",
+            showarrow=False,
+            font=dict(size=13, color=PALETTE["ink_muted"]),
+        )
+        fig.update_xaxes(visible=False)
+        fig.update_yaxes(visible=False)
+        return _apply_clean_layout(fig, height=220)
+
+    colors = [
+        PALETTE["positive"] if v >= 0 else PALETTE["negative"] for v in df["delta_dollar"]
+    ]
+    labels = [
+        f"+${v:,.0f}" if v >= 0 else f"-${abs(v):,.0f}" for v in df["delta_dollar"]
+    ]
+
+    fig = go.Figure(
+        go.Bar(
+            x=df["delta_dollar"],
+            y=df["label_pt"],
+            orientation="h",
+            marker=dict(color=colors),
+            text=labels,
+            textposition="outside",
+            textfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_primary"]),
+            hovertemplate="<b>%{y}</b><br>Diferença atribuída (B − A): $%{x:+,.0f}<extra></extra>",
+        )
+    )
+    max_abs = max(float(df["abs_delta"].max()), 1000.0)
+    fig.update_xaxes(
+        range=[-max_abs * 1.35, max_abs * 1.35],
+        tickprefix="$",
+        tickformat="+,.0f",
+        gridcolor="#EDF2F7",
+        zeroline=True,
+        zerolinecolor=PALETTE["ink_muted"],
+        title="Diferença atribuída pelo modelo (USD: Imóvel B − Imóvel A)",
+        tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
+    )
+    fig.update_yaxes(tickfont=dict(size=11.5, color=PALETTE["ink_primary"]), automargin=True)
+    return _apply_clean_layout(
+        fig, height=max(270, len(df) * 44 + 70), margin=dict(l=20, r=48, t=16, b=50)
+    )
+
+
+def make_slice_evaluation_chart(slices: list[dict], target_coverage: float = 80.0) -> go.Figure:
+    """Grouped bar chart showing MAPE (%) and P10-P90 empirical coverage (%) across segments."""
+    df = pd.DataFrame(slices)
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            name="Cobertura P10–P90 (%)",
+            x=df["segment"],
+            y=df["coverage_pct"],
+            marker=dict(color=PALETTE["accent"]),
+            text=[f"{v:.1f}%" for v in df["coverage_pct"]],
+            textposition="outside",
+            textfont=dict(family="JetBrains Mono, monospace", size=11),
+            customdata=df[["count", "MAE"]].to_numpy(),
+            hovertemplate=(
+                "<b>%{x}</b> (n=%{customdata[0]})<br>"
+                "Cobertura P10–P90: %{y:.1f}%<br>"
+                "MAE do segmento: $%{customdata[1]:,.0f}<extra></extra>"
+            ),
+        )
+    )
+
+    fig.add_trace(
+        go.Bar(
+            name="MAPE — Erro percentual (%)",
+            x=df["segment"],
+            y=df["MAPE"],
+            marker=dict(color="#94A3B8"),
+            text=[f"{v:.1f}%" for v in df["MAPE"]],
+            textposition="outside",
+            textfont=dict(family="JetBrains Mono, monospace", size=11),
+            customdata=df[["count", "MAE"]].to_numpy(),
+            hovertemplate=(
+                "<b>%{x}</b> (n=%{customdata[0]})<br>"
+                "MAPE: %{y:.2f}%<br>"
+                "MAE do segmento: $%{customdata[1]:,.0f}<extra></extra>"
+            ),
+        )
+    )
+
+    fig.add_hline(
+        y=target_coverage,
+        line_dash="dash",
+        line_color=PALETTE["ink_primary"],
+        line_width=1.4,
+        annotation_text=f"Meta cobertura ({target_coverage:.0f}%)",
+        annotation_position="top right",
+        annotation_font=dict(size=10.5, color=PALETTE["ink_secondary"]),
+    )
+
+    fig.update_layout(
+        barmode="group",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    )
+    fig.update_yaxes(
+        range=[0, 108],
+        ticksuffix="%",
+        gridcolor="#EDF2F7",
+        tickfont=dict(family="JetBrains Mono, monospace", size=11, color=PALETTE["ink_muted"]),
+    )
+    fig.update_xaxes(tickfont=dict(size=11.5, color=PALETTE["ink_primary"]))
+    return _apply_clean_layout(fig, height=340, margin=dict(l=16, r=16, t=38, b=36))
