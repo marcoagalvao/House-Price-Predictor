@@ -1,0 +1,35 @@
+name: Keep-Alive — Streamlit Cloud
+
+on:
+  schedule:
+    # Executa 2x por dia (08:17 e 20:17 BRT) para evitar hibernação por inatividade
+    - cron: "17 11,23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright
+          playwright install chromium --with-deps
+
+      - name: Ping and verify live Streamlit app
+        env:
+          STREAMLIT_APP_URL: "https://house-price-predictor-marcoagalvao.streamlit.app/"
+          STREAMLIT_EXPECTED_TEXT: "Ames Valuation Studio"
+        run: python scripts/wake_streamlit.py
